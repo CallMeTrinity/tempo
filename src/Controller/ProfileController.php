@@ -2,9 +2,11 @@
 
 namespace App\Controller;
 
+use App\Entity\Contract;
 use App\Entity\Project;
 use App\Entity\User;
 use App\Enum\ProjectScope;
+use App\Form\ContractFormType;
 use App\Form\ProjectType;
 use App\Form\UserProfileType;
 use App\Project\ProjectColors;
@@ -120,6 +122,163 @@ class ProfileController extends AbstractController
             'firstEntryDate' => $firstDate,
             'lastEntryDate' => $lastDate,
         ];
+    }
+
+    #[Route('/contracts', name: 'contracts', methods: ['GET'])]
+    public function contracts(): Response
+    {
+        /** @var User $user */
+        $user = $this->getUser();
+
+        return $this->render('profile/contracts.html.twig', [
+            'user' => $user,
+            'contracts' => $this->sortedContracts($user),
+            'currentContract' => $user->getCurrentContract(),
+        ]);
+    }
+
+    #[Route('/contracts/new', name: 'contracts_new', methods: ['GET', 'POST'])]
+    public function createContract(Request $request, EntityManagerInterface $em): Response
+    {
+        /** @var User $user */
+        $user = $this->getUser();
+
+        $contract = (new Contract())
+            ->setUser($user)
+            ->setStartDate($this->suggestNextStartDate($user))
+            ->setCreatedAt(new DateTimeImmutable())
+            ->setUpdatedAt(new DateTimeImmutable())
+        ;
+
+        $form = $this->createForm(ContractFormType::class, $contract);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $user->addContract($contract);
+            $em->persist($contract);
+            $em->flush();
+
+            $this->addFlash('success', sprintf('Contrat %s ajouté.', $contract->getType()?->getLabel() ?? ''));
+
+            return $this->redirectToRoute('app_profile_contracts');
+        }
+
+        return $this->render('profile/contract_form.html.twig', [
+            'form' => $form,
+            'contract' => $contract,
+            'mode' => 'new',
+        ]);
+    }
+
+    #[Route('/contracts/{id<\d+>}/edit', name: 'contracts_edit', methods: ['GET', 'POST'])]
+    public function editContract(Request $request, EntityManagerInterface $em, Contract $contract): Response
+    {
+        $this->assertOwnedContract($contract);
+
+        $form = $this->createForm(ContractFormType::class, $contract);
+        $form->handleRequest($request);
+
+        if ($form->isSubmitted() && $form->isValid()) {
+            $contract->setUpdatedAt(new DateTimeImmutable());
+            $em->flush();
+
+            $this->addFlash('success', 'Contrat mis à jour.');
+
+            return $this->redirectToRoute('app_profile_contracts');
+        }
+
+        return $this->render('profile/contract_form.html.twig', [
+            'form' => $form,
+            'contract' => $contract,
+            'mode' => 'edit',
+        ]);
+    }
+
+    #[Route('/contracts/{id<\d+>}/delete', name: 'contracts_delete', methods: ['POST'])]
+    public function deleteContract(
+        Request $request,
+        EntityManagerInterface $em,
+        TimeEntryRepository $entries,
+        Contract $contract,
+    ): Response {
+        $this->assertOwnedContract($contract);
+
+        if (!$this->isCsrfTokenValid('contract_delete_' . $contract->getId(), (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('CSRF invalide.');
+        }
+
+        // Supprimer un contrat qui couvre des heures saisies rendrait ces journées
+        // inatteignables (hors contrat) et leur forfait nul : on refuse.
+        $covered = $this->countEntriesCoveredBy($contract, $entries);
+        if ($covered > 0) {
+            $this->addFlash('error', sprintf(
+                'Ce contrat couvre %d journée%s déjà saisie%s. Ajustez ses dates plutôt que de le supprimer.',
+                $covered,
+                $covered > 1 ? 's' : '',
+                $covered > 1 ? 's' : '',
+            ));
+
+            return $this->redirectToRoute('app_profile_contracts');
+        }
+
+        $em->remove($contract);
+        $em->flush();
+
+        $this->addFlash('success', 'Contrat supprimé.');
+
+        return $this->redirectToRoute('app_profile_contracts');
+    }
+
+    /**
+     * @return Contract[] du plus récent au plus ancien
+     */
+    private function sortedContracts(User $user): array
+    {
+        $contracts = $user->getContracts()->toArray();
+        usort($contracts, static fn (Contract $a, Contract $b) => $b->getStartDate() <=> $a->getStartDate());
+
+        return $contracts;
+    }
+
+    /**
+     * Lendemain de la fin du dernier contrat : le nouveau contrat s'enchaîne sans
+     * chevaucher. Aujourd'hui s'il n'y a rien, ou si le dernier est sans fin.
+     */
+    private function suggestNextStartDate(User $user): \DateTime
+    {
+        $latestEnd = null;
+        foreach ($user->getContracts() as $contract) {
+            $end = $contract->getEndDate();
+            if ($end === null) {
+                return new \DateTime('today');
+            }
+            if ($latestEnd === null || $end > $latestEnd) {
+                $latestEnd = $end;
+            }
+        }
+
+        return $latestEnd !== null
+            ? (clone $latestEnd)->modify('+1 day')
+            : new \DateTime('today');
+    }
+
+    private function countEntriesCoveredBy(Contract $contract, TimeEntryRepository $entries): int
+    {
+        $start = $contract->getStartDate();
+        if ($start === null || $contract->getUser() === null) {
+            return 0;
+        }
+
+        $end = $contract->getEndDate() ?? new \DateTime('2999-12-31');
+
+        return count($entries->findByUserBetween($contract->getUser(), clone $start, clone $end));
+    }
+
+    private function assertOwnedContract(Contract $contract): void
+    {
+        if ($contract->getUser() !== $this->getUser()) {
+            throw $this->createAccessDeniedException('Vous ne pouvez pas gérer ce contrat.');
+        }
     }
 
     #[Route('/projects', name: 'projects', methods: ['GET'])]

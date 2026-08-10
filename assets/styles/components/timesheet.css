@@ -225,6 +225,19 @@
         background: color-mix(in srgb, var(--color-sky) 14%, var(--color-card));
         border: 1px solid color-mix(in srgb, var(--color-sky) 30%, transparent);
     }
+    .ts-day.is-school {
+        background: color-mix(in srgb, var(--color-school) 8%, var(--color-card));
+        border-color: color-mix(in srgb, var(--color-school) 30%, var(--color-rule));
+    }
+    .ts-day.is-school.is-selected {
+        background: color-mix(in srgb, var(--color-school) 14%, var(--color-card));
+        @apply text-dark-font;
+    }
+    .ts-day.is-school .ts-day-badge {
+        color: var(--color-school);
+        background: color-mix(in srgb, var(--color-school) 14%, var(--color-card));
+        border: 1px solid color-mix(in srgb, var(--color-school) 30%, transparent);
+    }
     .ts-day.is-pto {
         background: color-mix(in srgb, var(--color-accent) 7%, var(--color-card));
         border-color: color-mix(in srgb, var(--color-accent) 25%, var(--color-rule));
@@ -532,9 +545,13 @@
         @apply bg-paper;
     }
 
-    /* ---- "Planned non-work" card (PTO/UTO/OFF for the selected day) ---- */
+    /* ---- "Planned full day" card (École/PTO/UTO/OFF for the selected day) ---- */
     .ts-planned-card {
         @apply p-4 rounded-md border border-rule bg-paper-2 flex flex-col gap-1;
+    }
+    .ts-planned-card.ts-planned-school {
+        background: color-mix(in srgb, var(--color-school) 8%, var(--color-card));
+        border-color: color-mix(in srgb, var(--color-school) 30%, var(--color-rule));
     }
     .ts-planned-card.ts-planned-pto {
         background: color-mix(in srgb, var(--color-accent) 7%, var(--color-card));
@@ -633,6 +650,11 @@
         color: var(--color-sky);
         background: color-mix(in srgb, var(--color-sky) 14%, var(--color-card));
         border: 1px solid color-mix(in srgb, var(--color-sky) 30%, transparent);
+    }
+    .ts-month-cell.is-school .ts-month-cell-badge {
+        color: var(--color-school);
+        background: color-mix(in srgb, var(--color-school) 14%, var(--color-card));
+        border: 1px solid color-mix(in srgb, var(--color-school) 30%, transparent);
     }
     .ts-month-cell.is-pto .ts-month-cell-badge {
         @apply bg-accent-soft text-accent;

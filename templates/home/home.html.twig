@@ -155,7 +155,7 @@
                 {% set typeVal = displayEntry ? displayEntry.dayType.value : null %}
 
                 {% set variant = '' %}
-                {% if cell.isBeforeContract %}
+                {% if cell.isOutsideContract %}
                     {% set variant = 'is-locked' %}
                 {% elseif entry is null and virtual is not null %}
                     {% set variant = 'is-suggested is-remote' %}
@@ -163,6 +163,8 @@
                     {% set variant = 'is-worked' %}
                 {% elseif typeVal == 'remote' %}
                     {% set variant = 'is-remote' %}
+                {% elseif typeVal == 'school' %}
+                    {% set variant = 'is-school' %}
                 {% elseif typeVal == 'pto' %}
                     {% set variant = 'is-pto' %}
                 {% elseif typeVal == 'uto' %}
@@ -173,6 +175,7 @@
 
                 {% set badge = '' %}
                 {% if typeVal == 'remote' %}{% set badge = 'TT' %}
+                {% elseif typeVal == 'school' %}{% set badge = 'École' %}
                 {% elseif typeVal == 'pto' %}{% set badge = 'Congé' %}
                 {% elseif typeVal == 'uto' %}{% set badge = 'Sans solde' %}
                 {% elseif typeVal == 'off' %}{% set badge = 'Off' %}
@@ -186,14 +189,14 @@
 
                 {% set classAttr = classes|filter(c => c != '')|join(' ') %}
 
-                {% if cell.isBeforeContract %}
+                {% if cell.isOutsideContract %}
                     <span class="{{ classAttr }}" aria-disabled="true">
                         <div class="ts-day-head">
                             <span class="ts-day-dow">{{ dowFr[dayDate|date("D")] }}</span>
                             <span class="ts-day-num">{{ dayDate|date("d") }}</span>
                         </div>
                         <div class="ts-day-hours">—</div>
-                        <div class="ts-day-status">Avant contrat</div>
+                        <div class="ts-day-status">Hors contrat</div>
                     </span>
                 {% else %}
                     <a href="{{ path('app_home', {date: dayKey}) }}" class="{{ classAttr }}">
@@ -228,7 +231,7 @@
                 <div>
                     <div class="ts-card-eyebrow">
                         {% if isReadOnly %}Entrée verrouillée
-                        {% elseif isPlannedNonWork %}Jour planifié
+                        {% elseif isPlannedDay %}Jour planifié
                         {% elseif isEdit %}Modifier l’entrée
                         {% else %}Nouvelle entrée{% endif %}
                     </div>
@@ -236,7 +239,7 @@
                     <p class="ts-card-sub">
                         {% if isReadOnly %}
                             Statut : <strong>{{ currentEntry.status.label }}</strong>. Vous ne pouvez plus modifier cette entrée tant qu'elle n'est pas renvoyée pour révision par un admin.
-                        {% elseif isPlannedNonWork %}
+                        {% elseif isPlannedDay %}
                             Cette journée est planifiée comme <strong>{{ currentEntry.dayType.label }}</strong>.
                             Supprimez-la pour la rouvrir à la saisie.
                         {% elseif isEdit %}
@@ -274,11 +277,14 @@
                             </form>
                         {% endif %}
                     </div>
-                {% elseif isPlannedNonWork %}
+                {% elseif isPlannedDay %}
                     <div class="flex flex-col gap-3">
                         <div class="ts-planned-card ts-planned-{{ currentEntry.dayType.value }}">
                             <div class="flex items-center justify-between gap-3 flex-wrap">
                                 <span class="ts-day-badge">{{ currentEntry.dayType.label }}</span>
+                                {% if currentEntry.hoursWorked > 0 %}
+                                    <span class="num text-base">{{ currentEntry.hoursWorked|number_format(1, ',', ' ') }}h</span>
+                                {% endif %}
                                 {% if currentEntry.status.value != 'draft' %}
                                     <span class="ts-row-badge ts-badge-{{ currentEntry.status.value == 'approved' ? 'approved' : (currentEntry.status.value == 'submitted' ? 'submitted' : (currentEntry.status.value == 'self_tracked' ? 'self' : 'review')) }}">{{ currentEntry.status.label }}</span>
                                 {% endif %}

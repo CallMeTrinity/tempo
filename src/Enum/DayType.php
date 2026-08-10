@@ -6,6 +6,7 @@ enum DayType: string
 {
     case WORKED = 'worked';
     case REMOTE = 'remote';
+    case SCHOOL = 'school';
     case PTO = 'pto';
     case UTO = 'uto';
     case OFF = 'off';
@@ -15,6 +16,7 @@ enum DayType: string
         return match ($this) {
             self::WORKED => 'Bureau',
             self::REMOTE => 'Télétravail',
+            self::SCHOOL => 'École',
             self::PTO => 'Congé payé',
             self::UTO => 'Congé non-payé',
             self::OFF => 'Absent',
@@ -27,7 +29,7 @@ enum DayType: string
     public function isProductive(): bool
     {
         return match ($this) {
-            self::WORKED, self::REMOTE, self::PTO, self::UTO => true,
+            self::WORKED, self::REMOTE, self::SCHOOL, self::PTO, self::UTO => true,
             self::OFF => false,
         };
     }
@@ -38,5 +40,17 @@ enum DayType: string
     public function requiresTimes(): bool
     {
         return $this === self::WORKED;
+    }
+
+    /**
+     * Journée entière posée à l'avance : aucun formulaire de saisie quotidienne,
+     * le forfait journalier du contrat s'applique tel quel.
+     */
+    public function isPlannedFullDay(): bool
+    {
+        return match ($this) {
+            self::SCHOOL, self::PTO, self::UTO, self::OFF => true,
+            self::WORKED, self::REMOTE => false,
+        };
     }
 }

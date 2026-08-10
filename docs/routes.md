@@ -25,7 +25,11 @@ Toutes ces routes sont interdites aux comptes `ROLE_ADMIN` (cf. `AdminRedirectLi
 | GET     | `/month`                            | `app_month_current`        | Redirige vers la vue du mois courant.                                   |
 | GET     | `/month/{year}/{month}`             | `app_month`                | Vue calendrier du mois.                                                 |
 | GET/POST| `/profile`                          | `app_profile`              | Édition du profil + statistiques globales.                              |
-| POST    | `/planning`                         | `app_planning_create`      | Crée/écrase des entrées sur une plage de dates (PTO/UTO/OFF/REMOTE).    |
+| GET     | `/profile/contracts`                | `app_profile_contracts`    | Historique des contrats de l'utilisateur.                               |
+| GET/POST| `/profile/contracts/new`            | `app_profile_contracts_new`| Ajoute un contrat (période non chevauchante).                           |
+| GET/POST| `/profile/contracts/{id}/edit`      | `app_profile_contracts_edit`| Édite un contrat de l'utilisateur (403 sinon).                         |
+| POST    | `/profile/contracts/{id}/delete`    | `app_profile_contracts_delete`| Supprime un contrat, refusé s'il couvre des journées saisies.        |
+| POST    | `/planning`                         | `app_planning_create`      | Crée/écrase des entrées sur une plage (École/PTO/UTO/OFF/REMOTE).       |
 | GET     | `/export`                           | `app_export`               | Télécharge le pointage de l'utilisateur (CSV ou xlsx) sur une période.  |
 
 ### Paramètres usuels
@@ -83,6 +87,7 @@ Préfixe `/admin`, nom de route préfixé `app_admin_`.
 | Supprimer une entrée         | `delete_entry_<entryId>`                      |
 | Unsubmit une entrée          | `unsubmit_entry_<entryId>`                    |
 | Soumettre une semaine        | `submit_week_<userId>`                        |
+| Supprimer un contrat         | `contract_delete_<contractId>`                |
 | Approuver/renvoyer une entrée| `admin_action_<entryId>`                      |
 | Approuver/renvoyer semaine   | `admin_week_<userId>_<year>_<week>`           |
 | Valider/refuser un compte    | `account_action_<userId>`                     |

@@ -80,7 +80,7 @@ Un compte admin qui tenterait cette action reçoit un flash d'erreur (`Un admin 
 
 ## Planification d'une plage de jours
 
-`POST /planning` (`app_planning_create`) prend en entrée `startDate`, `endDate`, `dayType` (REMOTE/PTO/UTO/OFF) et une note optionnelle.
+`POST /planning` (`app_planning_create`) prend en entrée `startDate`, `endDate`, `dayType` (REMOTE/PTO/UTO/OFF, plus SCHOOL si l'utilisateur a un contrat en alternance) et une note optionnelle.
 
 ### Décisions par jour
 
@@ -89,13 +89,13 @@ Pour chaque jour entre `startDate` et `endDate` (inclus) :
 | Cas                                                                    | Action                |
 |------------------------------------------------------------------------|-----------------------|
 | Week-end (`isoWeekday > 5`)                                            | skip                  |
-| Avant `User::contractStartDate`                                        | skip                  |
+| Hors contrat (`!User::hasContractOn($jour)`)                           | skip                  |
 | Entrée existante avec `dayType=WORKED`                                 | **conservée**         |
 | Entrée existante avec `Status` non éditable (SUBMITTED/APPROVED)       | **conservée**         |
 | Entrée existante éditable + non-WORKED                                 | **écrasée** (type/note remplacés, heures vidées) |
 | Aucune entrée existante                                                | **créée** au statut `DRAFT` |
 
-Le flash final résume : `N jour(s) planifié(s) en <Label> (X remplacé(s), Y travaillé(s) conservé(s), Z avant contrat, …)`.
+Le flash final résume : `N jour(s) planifié(s) en <Label> (X remplacé(s), Y travaillé(s) conservé(s), Z hors contrat, …)`.
 
 ### Différence avec la saisie quotidienne
 
@@ -125,7 +125,7 @@ Sinon :
 
 ### Effet 2 — Cellules « virtuelles » dans la vue semaine
 
-`TimesheetService::buildWeekView` ajoute pour chaque jour sans entrée et sans contrat antérieur, **et** si le jour est dans `defaultRemoteDays`, une **`virtualEntry` non persistée** au type `REMOTE`. Les templates Twig peuvent ainsi afficher visuellement la suggestion sans créer de ligne en base. Cliquer dessus ouvre le formulaire avec le toggle Télétravail pré-coché.
+`TimesheetService::buildWeekView` ajoute pour chaque jour sans entrée et couvert par un contrat, **et** si le jour est dans `defaultRemoteDays`, une **`virtualEntry` non persistée** au type `REMOTE`. Les templates Twig peuvent ainsi afficher visuellement la suggestion sans créer de ligne en base. Cliquer dessus ouvre le formulaire avec le toggle Télétravail pré-coché.
 
 ## Inscriptions et modération de compte
 
@@ -176,8 +176,10 @@ L'entité est créée **uniquement** par le rejet d'inscription (pour l'instant)
 
 ### Profil incomplet
 
-`User::isProfileComplete()` est *informatif* pour les templates : aucun gating n'est imposé côté contrôleur, mais sans `weeklyHours` et `workingDaysPerWeek`, `getExpectedDailyHours()` retourne `null` et toutes les statistiques mensuelles sont à 0/null. Il est fortement recommandé de gater la saisie sur ce prédicat dans la couche présentation.
+`User::isProfileComplete()` (prénom + nom + au moins un contrat) est *informatif* pour les templates : aucun gating n'est imposé côté contrôleur, mais sans contrat renseigné, `getExpectedDailyHoursAt()` retourne `null` et toutes les statistiques mensuelles sont à 0/null. Il est fortement recommandé de gater la saisie sur ce prédicat dans la couche présentation.
 
-### Avant contrat
+### Hors contrat
 
-Aucune saisie ne peut viser une date < `contractStartDate`. Les contrôleurs redirigent avec un flash, et la planification skip ces jours en bulk.
+Aucune saisie ne peut viser une date que ne couvre aucun contrat : avant le premier, pendant un intercontrat, ou après la date de fin du dernier. Les contrôleurs redirigent avec un flash vers `User::nearestCoveredDate()`, et la planification skip ces jours en bulk.
+
+Un utilisateur qui n'a **aucun** contrat échappe à la règle : rien n'est verrouillé tant que le profil n'est pas rempli.

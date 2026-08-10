@@ -79,20 +79,15 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $lastName = null;
 
-    #[ORM\Column(nullable: true, enumType: ContractType::class)]
-    private ?ContractType $contractType = null;
-
-    #[ORM\Column(nullable: true)]
-    private ?float $weeklyHours = null;
-
-    #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
-    private ?\DateTime $contractStartDate = null;
-
-    #[ORM\Column(length: 255, nullable: true)]
-    private ?string $jobTitle = null;
-
-    #[ORM\Column(options: ['default' => 5])]
-    private int $workingDaysPerWeek = 5;
+    /**
+     * Historique contractuel, du plus ancien au plus récent. Les périodes ne se
+     * chevauchent pas mais peuvent laisser des trous (intercontrat).
+     *
+     * @var Collection<int, Contract>
+     */
+    #[ORM\OneToMany(targetEntity: Contract::class, mappedBy: 'user', cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['startDate' => 'ASC'])]
+    private Collection $contracts;
 
     #[ORM\Column(type: Types::JSON)]
     private array $defaultRemoteDays = [];
@@ -115,6 +110,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function __construct()
     {
         $this->timeEntries = new ArrayCollection();
+        $this->contracts = new ArrayCollection();
         $this->projects_owned = new ArrayCollection();
         $this->projects_member = new ArrayCollection();
     }
@@ -345,52 +341,183 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         return $this;
     }
 
-    public function getContractType(): ?ContractType
+    /**
+     * @return Collection<int, Contract>
+     */
+    public function getContracts(): Collection
     {
-        return $this->contractType;
+        return $this->contracts;
     }
 
-    public function setContractType(?ContractType $contractType): static
+    public function addContract(Contract $contract): static
     {
-        $this->contractType = $contractType;
+        if (!$this->contracts->contains($contract)) {
+            $this->contracts->add($contract);
+            $contract->setUser($this);
+        }
 
         return $this;
     }
 
-    public function getWeeklyHours(): ?float
+    public function removeContract(Contract $contract): static
     {
-        return $this->weeklyHours;
-    }
-
-    public function setWeeklyHours(?float $weeklyHours): static
-    {
-        $this->weeklyHours = $weeklyHours;
+        if ($this->contracts->removeElement($contract)) {
+            if ($contract->getUser() === $this) {
+                $contract->setUser(null);
+            }
+        }
 
         return $this;
     }
 
+    /**
+     * Contrat couvrant cette date, ou null (avant le premier contrat, pendant un
+     * intercontrat, ou après la fin du dernier).
+     */
+    public function getContractAt(?\DateTimeInterface $date): ?Contract
+    {
+        if ($date === null) {
+            return null;
+        }
+
+        foreach ($this->contracts as $contract) {
+            if ($contract->covers($date)) {
+                return $contract;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Contrat de référence pour l'affichage : celui d'aujourd'hui, à défaut le
+     * prochain à venir, à défaut le dernier terminé.
+     *
+     * À ne pas utiliser pour un calcul d'heures : passer par getContractAt().
+     */
+    public function getCurrentContract(): ?Contract
+    {
+        $today = new \DateTimeImmutable('today');
+
+        if (($active = $this->getContractAt($today)) !== null) {
+            return $active;
+        }
+
+        $upcoming = null;
+        $past = null;
+        foreach ($this->contracts as $contract) {
+            if ($contract->isUpcoming($today)) {
+                if ($upcoming === null || $contract->getStartDate() < $upcoming->getStartDate()) {
+                    $upcoming = $contract;
+                }
+            } elseif ($past === null || $contract->getStartDate() > $past->getStartDate()) {
+                $past = $contract;
+            }
+        }
+
+        return $upcoming ?? $past;
+    }
+
+    public function hasContractOn(\DateTimeInterface $date): bool
+    {
+        return $this->getContractAt($date) !== null;
+    }
+
+    /**
+     * Au moins un contrat en alternance, passé, présent ou futur : on planifie
+     * souvent ses semaines de cours avant que le contrat ne démarre.
+     */
+    public function hasApprenticeship(): bool
+    {
+        foreach ($this->contracts as $contract) {
+            if ($contract->getType() === ContractType::APPRENTICESHIP) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Jour couvert par un contrat le plus proche de la date donnée. Sert de cible
+     * aux redirections quand l'utilisateur ouvre une date hors contrat.
+     */
+    public function nearestCoveredDate(\DateTimeInterface $date): ?\DateTime
+    {
+        $day = \DateTimeImmutable::createFromInterface($date)->setTime(0, 0);
+        $best = null;
+        $bestGap = null;
+
+        foreach ($this->contracts as $contract) {
+            $start = $contract->getStartDate();
+            if ($start === null) {
+                continue;
+            }
+
+            // Le jour couvert le plus proche d'un contrat est soit son début (si
+            // la date est avant), soit sa fin (si elle est après).
+            $candidate = \DateTimeImmutable::createFromInterface($start)->setTime(0, 0);
+            if ($day > $candidate && $contract->getEndDate() !== null) {
+                $candidate = \DateTimeImmutable::createFromInterface($contract->getEndDate())->setTime(0, 0);
+            }
+
+            $gap = abs($candidate->getTimestamp() - $day->getTimestamp());
+            if ($bestGap === null || $gap < $bestGap) {
+                $best = $candidate;
+                $bestGap = $gap;
+            }
+        }
+
+        return $best !== null ? \DateTime::createFromImmutable($best) : null;
+    }
+
+    /**
+     * Début du tout premier contrat : borne basse de navigation dans l'app.
+     */
     public function getContractStartDate(): ?\DateTime
     {
-        return $this->contractStartDate;
+        $earliest = null;
+        foreach ($this->contracts as $contract) {
+            $start = $contract->getStartDate();
+            if ($start !== null && ($earliest === null || $start < $earliest)) {
+                $earliest = $start;
+            }
+        }
+
+        return $earliest;
     }
 
-    public function setContractStartDate(?\DateTime $contractStartDate): static
+    public function getContractType(): ?ContractType
     {
-        $this->contractStartDate = $contractStartDate;
-
-        return $this;
+        return $this->getCurrentContract()?->getType();
     }
 
     public function getJobTitle(): ?string
     {
-        return $this->jobTitle;
+        return $this->getCurrentContract()?->getJobTitle();
     }
 
-    public function setJobTitle(?string $jobTitle): static
+    public function getWeeklyHours(): ?float
     {
-        $this->jobTitle = $jobTitle;
+        return $this->getCurrentContract()?->getWeeklyHours();
+    }
 
-        return $this;
+    public function getWeeklyHoursAt(\DateTimeInterface $date): ?float
+    {
+        return $this->getContractAt($date)?->getWeeklyHours();
+    }
+
+    public function getWorkingDaysPerWeekAt(\DateTimeInterface $date): int
+    {
+        return $this->getContractAt($date)?->getWorkingDaysPerWeek() ?? 0;
+    }
+
+    /**
+     * Forfait journalier du contrat couvrant cette date (null hors contrat).
+     */
+    public function getExpectedDailyHoursAt(\DateTimeInterface $date): ?float
+    {
+        return $this->getContractAt($date)?->getExpectedDailyHours();
     }
 
     public function getFullName(): ?string
@@ -410,37 +537,24 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     }
 
     /**
-     * Heures journalières attendues = weeklyHours / workingDaysPerWeek.
+     * Forfait journalier du contrat de référence. Pour un calcul sur une journée
+     * précise, utiliser getExpectedDailyHoursAt().
      */
     public function getExpectedDailyHours(): ?float
     {
-        if ($this->weeklyHours === null || $this->workingDaysPerWeek <= 0) {
-            return null;
-        }
-
-        return round($this->weeklyHours / $this->workingDaysPerWeek, 2);
+        return $this->getCurrentContract()?->getExpectedDailyHours();
     }
 
     public function isProfileComplete(): bool
     {
         return $this->firstName !== null
             && $this->lastName !== null
-            && $this->contractType !== null
-            && $this->weeklyHours !== null
-            && $this->contractStartDate !== null
-            && $this->jobTitle !== null;
+            && !$this->contracts->isEmpty();
     }
 
     public function getWorkingDaysPerWeek(): int
     {
-        return $this->workingDaysPerWeek;
-    }
-
-    public function setWorkingDaysPerWeek(int $workingDaysPerWeek): static
-    {
-        $this->workingDaysPerWeek = $workingDaysPerWeek;
-
-        return $this;
+        return $this->getCurrentContract()?->getWorkingDaysPerWeek() ?? 5;
     }
 
     /**
@@ -467,12 +581,6 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         $this->defaultRemoteDays = $clean;
 
         return $this;
-    }
-
-    public function isContractActive(\DateTimeInterface $date): bool
-    {
-        return $this->contractStartDate !== null
-            && $this->contractStartDate <= $date;
     }
 
     public function getDefaultBreakMinutes(): int

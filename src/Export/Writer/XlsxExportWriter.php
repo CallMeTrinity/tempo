@@ -37,6 +37,7 @@ final class XlsxExportWriter
     private const DAY_FILLS = [
         'worked' => 'FFEFF4FB',
         'remote' => 'FFF1EDFB',
+        'school' => 'FFE4DEF2',
         'pto' => 'FFEAF6EF',
         'uto' => 'FFFBF3E2',
         'off' => 'FFF3F4F6',

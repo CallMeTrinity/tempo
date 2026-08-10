@@ -48,17 +48,21 @@ class HomeController extends AbstractController
             $weekStart = $timesheet->normalizeMonday($selectedDate);
         }
 
-        $contractStart = $user->getContractStartDate();
-        if ($contractStart !== null && $selectedDate < $contractStart) {
-            $this->addFlash('error', sprintf(
-                'Le %s est antérieur à votre date de début de contrat (%s).',
-                $selectedDate->format('d/m/Y'),
-                $contractStart->format('d/m/Y'),
-            ));
+        // Hors contrat (avant le premier, intercontrat, après le dernier) : la
+        // saisie n'a pas de sens. Un compte sans aucun contrat n'est pas bloqué.
+        if (!$user->getContracts()->isEmpty() && !$user->hasContractOn($selectedDate)) {
+            $fallback = $user->nearestCoveredDate($selectedDate);
 
-            return $this->redirectToRoute('app_home', [
-                'date' => $contractStart->format('Y-m-d'),
-            ]);
+            if ($fallback !== null && $fallback->format('Y-m-d') !== $selectedDate->format('Y-m-d')) {
+                $this->addFlash('error', sprintf(
+                    'Le %s n’est couvert par aucun de vos contrats.',
+                    $selectedDate->format('d/m/Y'),
+                ));
+
+                return $this->redirectToRoute('app_home', [
+                    'date' => $fallback->format('Y-m-d'),
+                ]);
+            }
         }
 
         $existing = $repo->findOneByUserAndDate($user, $selectedDate);
@@ -67,13 +71,9 @@ class HomeController extends AbstractController
 
         // Lock de workflow : SUBMITTED ou APPROVED n'est plus éditable par l'user.
         $isReadOnly = $isEdit && !$timeEntry->getStatus()->isEditableByUser();
-        // Jour planifié non-travaillé (PTO/UTO/OFF) : pas de form de saisie.
-        $isPlannedNonWork = $isEdit && in_array(
-            $timeEntry->getDayType(),
-            [DayType::PTO, DayType::UTO, DayType::OFF],
-            true,
-        );
-        $showForm = !$isReadOnly && !$isPlannedNonWork;
+        // Journée entière planifiée (École/PTO/UTO/OFF) : pas de form de saisie.
+        $isPlannedDay = $isEdit && $timeEntry->getDayType()->isPlannedFullDay();
+        $showForm = !$isReadOnly && !$isPlannedDay;
 
         $form = $this->createForm(TimeEntryType::class, $timeEntry, ['user' => $user]);
         $form->get('isRemote')->setData($timeEntry->getDayType() === DayType::REMOTE);
@@ -112,7 +112,7 @@ class HomeController extends AbstractController
                 }
             }
         }
-        $weekStats = $timesheet->computeWeeklyStats($user, $weekEntries);
+        $weekStats = $timesheet->computeWeeklyStats($user, $weekEntries, $weekStart);
 
         $allEntries = $repo->findByUser($user->getId());
         $grandTotal = array_sum(array_map(static fn (TimeEntry $e) => $e->getHoursWorked(), $allEntries));
@@ -124,13 +124,14 @@ class HomeController extends AbstractController
             'dayType' => DayType::PTO,
         ], [
             'action' => $this->generateUrl('app_planning_create'),
+            'user' => $user,
         ]);
 
         $response = $this->render('home/home.html.twig', [
             'timeEntryForm' => $form,
             'planningForm' => $planningForm,
             'isEdit' => $isEdit,
-            'isPlannedNonWork' => $isPlannedNonWork,
+            'isPlannedDay' => $isPlannedDay,
             'isReadOnly' => $isReadOnly,
             'showForm' => $showForm,
             'currentEntry' => $isEdit ? $timeEntry : null,
@@ -315,7 +316,7 @@ class HomeController extends AbstractController
 
         $entry->setDayType(DayType::WORKED);
 
-        $expectedDaily = $user->getExpectedDailyHours();
+        $expectedDaily = $user->getExpectedDailyHoursAt($date);
         $breakMin = $user->getDefaultBreakMinutes();
         $start = new DateTime('09:00');
 

@@ -1,0 +1,70 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Profil · {{ mode == 'new' ? 'Nouveau contrat' : 'Éditer le contrat' }} · Tempo{% endblock %}
+
+{% block body %}
+    <main class="ts-shell">
+        {% include 'components/topbar.html.twig' with {active: 'profile'} only %}
+
+        <section class="ts-hero">
+            <div class="ts-hero-eyebrow">Profil · Contrats</div>
+            <h1 class="ts-hero-title">
+                <span>{{ mode == 'new' ? 'Nouveau contrat' : 'Éditer le contrat' }}</span>
+            </h1>
+        </section>
+
+        {{ form_start(form, {attr: {class: 'flex flex-col gap-6'}}) }}
+            {% if not form.vars.valid %}
+                <div class="flash flash-error">{{ form_errors(form) }}</div>
+            {% endif %}
+
+            <section class="ts-card">
+                <div>
+                    <div class="ts-card-eyebrow">Engagement</div>
+                    <h2 class="ts-card-title">Nature et période</h2>
+                    <p class="ts-card-sub">
+                        Les périodes de deux contrats ne peuvent pas se chevaucher. Un trou entre deux
+                        contrats est autorisé : c'est un intercontrat, verrouillé à la saisie.
+                    </p>
+                </div>
+
+                <div class="flex flex-col gap-4">
+                    <div class="field-row">
+                        {{ form_row(form.type) }}
+                        {{ form_row(form.jobTitle) }}
+                    </div>
+                    <div class="field-row">
+                        {{ form_row(form.startDate) }}
+                        {{ form_row(form.endDate) }}
+                    </div>
+                </div>
+            </section>
+
+            <section class="ts-card">
+                <div>
+                    <div class="ts-card-eyebrow">Volume horaire</div>
+                    <h2 class="ts-card-title">Temps de travail</h2>
+                    <p class="ts-card-sub">
+                        Sert d'objectif hebdomadaire et de forfait journalier pour les journées non
+                        chronométrées : télétravail, congés, et temps école en alternance.
+                    </p>
+                </div>
+
+                <div class="flex flex-col gap-4">
+                    <div class="field-row">
+                        {{ form_row(form.weeklyHours) }}
+                        {{ form_row(form.workingDaysPerWeek) }}
+                    </div>
+                </div>
+            </section>
+
+            <div class="flex items-center gap-3">
+                <button type="submit" class="btn-submit">
+                    <span>{{ mode == 'new' ? 'Ajouter le contrat' : 'Enregistrer' }}</span>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </button>
+                <a href="{{ path('app_profile_contracts') }}" class="link-q">Annuler</a>
+            </div>
+        {{ form_end(form) }}
+    </main>
+{% endblock %}

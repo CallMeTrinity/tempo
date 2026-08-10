@@ -2,6 +2,7 @@
 
 namespace App\Form;
 
+use App\Entity\User;
 use App\Enum\DayType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
@@ -21,8 +22,17 @@ class DayPlanningType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        /** @var User $user */
+        $user = $options['user'];
 
         $plannableTypes = [DayType::REMOTE, DayType::PTO, DayType::UTO, DayType::OFF];
+
+        // Le temps école n'a de sens que sous contrat d'alternance : on le propose
+        // dès qu'un tel contrat existe, même à venir (on planifie son année avant
+        // qu'elle démarre).
+        if ($user->hasApprenticeship()) {
+            array_splice($plannableTypes, 1, 0, [DayType::SCHOOL]);
+        }
 
         $builder
             ->add('dayType', EnumType::class, [
@@ -62,5 +72,10 @@ class DayPlanningType extends AbstractType
             'data_class' => null,
             'csrf_protection' => false,
         ]);
+
+        // L'utilisateur détermine les types planifiables : c'est aussi la
+        // validation serveur (un « école » soumis sans alternance sort des choix).
+        $resolver->setRequired('user');
+        $resolver->setAllowedTypes('user', User::class);
     }
 }

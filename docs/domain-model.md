@@ -1,6 +1,6 @@
 # Modèle de données
 
-Le domaine de Tempo tourne autour de trois entités centrales — `User`, `TimeEntry`, `BlacklistedEmail` — et d'une entité préparatoire (`Project`).
+Le domaine de Tempo tourne autour de quatre entités centrales — `User`, `Contract`, `TimeEntry`, `BlacklistedEmail` — et d'une entité préparatoire (`Project`).
 
 ## Schéma synthétique
 
@@ -9,6 +9,13 @@ Le domaine de Tempo tourne autour de trois entités centrales — `User`, `TimeE
 │      User      │─────────│   TimeEntry     │
 │ (utilisateur)  │         │  (saisie/jour)  │
 └────────────────┘         └─────────────────┘
+        │ 1                         │
+        │                           │ résolution par date
+        │ *                         ▼
+┌──────────────────────┐   « quel contrat couvrait ce jour ? »
+│      Contract        │
+│ (période contractuelle)│
+└──────────────────────┘
         │
         │ blacklisted_by
         ▼
@@ -39,13 +46,11 @@ Le domaine de Tempo tourne autour de trois entités centrales — `User`, `TimeE
 | `role`                 | `Roles` enum          | `ROLE_USER` (défaut) ou `ROLE_ADMIN`.                                  |
 | `isVerified`           | bool                  | « validé par un admin ». Sans cette validation, l'utilisateur peut quand même se connecter et utiliser l'app. |
 | `firstName`, `lastName`| ?string(255)          | renseignés via le profil ; `firstName` est pré-rempli depuis l'email à l'inscription. |
-| `contractType`         | `ContractType` enum   | CDI, CDD, Freelance, Stage, Alternance.                                |
-| `weeklyHours`          | ?float                | ex : 35, 37.5, 39.                                                     |
-| `contractStartDate`    | ?DateTime             | borne basse pour la saisie (avant : refusé avec un flash).             |
-| `jobTitle`             | ?string(255)          | intitulé de poste.                                                     |
-| `workingDaysPerWeek`   | int (défaut 5)        | 1–5, week-ends toujours chômés (l'UI le rappelle).                     |
+| `contracts`            | Collection<`Contract`>| historique contractuel, trié par `startDate` (cascade persist/remove).  |
 | `defaultRemoteDays`    | JSON array<int>       | ISO weekdays 1..7 (l'API du setter clamp et trie).                     |
 | `defaultBreakMinutes`  | int (défaut 60)       | pré-remplissage du formulaire de saisie.                               |
+
+Les données contractuelles (type, poste, dates, heures hebdo, jours par semaine) ne sont **plus** portées par `User` : elles vivent dans `Contract`. `User` ne garde que les préférences de saisie.
 
 ### Méthodes notables
 
@@ -54,9 +59,45 @@ Le domaine de Tempo tourne autour de trois entités centrales — `User`, `TimeE
 - `getUserIdentifier()` retourne l'`email` (utilisé pour les logs Security).
 - `getFullName()` concatène prénom + nom (ou `null` si rien).
 - `getInitials()` premières lettres du prénom + nom (ou les deux premiers de l'email).
-- `getExpectedDailyHours()` = `round(weeklyHours / workingDaysPerWeek, 2)` ; sert de **forfait journalier** pour les journées non chronométrées.
-- `isProfileComplete()` vérifie les 6 champs RH essentiels (utile pour gating UX).
-- `isContractActive(\DateTimeInterface $date)` retourne `contractStartDate !== null && $date >= contractStartDate`.
+- `isProfileComplete()` : prénom + nom + au moins un contrat (utile pour gating UX).
+
+#### Résolution du contrat
+
+- `getContractAt(?\DateTimeInterface $d)` : le contrat couvrant cette date, ou `null`.
+- `hasContractOn(\DateTimeInterface $d)` : raccourci booléen. **C'est la garde utilisée partout** (saisie, planification, navigation).
+- `getCurrentContract()` : contrat d'aujourd'hui, à défaut le prochain à venir, à défaut le dernier terminé. **Affichage uniquement** — jamais pour un calcul d'heures.
+- `nearestCoveredDate(\DateTimeInterface $d)` : jour couvert le plus proche ; cible des redirections « hors contrat ».
+- `hasApprenticeship()` : au moins un contrat en alternance (passé, présent ou futur) ; conditionne le type de journée « École ».
+- `getContractStartDate()` : `startDate` du **premier** contrat, borne basse de navigation.
+- `getWeeklyHoursAt($d)`, `getWorkingDaysPerWeekAt($d)`, `getExpectedDailyHoursAt($d)` : versions datées, utilisées par la logique métier.
+- `getContractType()`, `getJobTitle()`, `getWeeklyHours()`, `getWorkingDaysPerWeek()`, `getExpectedDailyHours()` : délégations au contrat de référence, conservées pour l'affichage (templates profil et admin).
+
+## Entité `Contract`
+
+`src/Entity/Contract.php`. Une période contractuelle. Un utilisateur en accumule autant que nécessaire : stage, intercontrat, alternance, CDI…
+
+| Champ                | Type                | Notes                                                        |
+|----------------------|---------------------|--------------------------------------------------------------|
+| `id`                 | int (PK)            |                                                              |
+| `user`               | ManyToOne `User`    | `nullable: false`, `ON DELETE CASCADE`.                      |
+| `type`               | `ContractType` enum | CDI, CDD, Freelance, Stage, Alternance.                      |
+| `jobTitle`           | ?string(255)        | intitulé de poste, propre à ce contrat.                      |
+| `startDate`          | DateTime (DATE)     | requis.                                                      |
+| `endDate`            | ?DateTime (DATE)    | **fin prévue** ; `null` = durée indéterminée.                |
+| `weeklyHours`        | ?float              | ex : 35, 37.5, 39.                                           |
+| `workingDaysPerWeek` | int (défaut 5)      | clampé 1–7 par le setter, borné à 5 par l'UI.                |
+| `createdAt`/`updatedAt` | datetime_immutable |                                                            |
+
+### Méthodes notables
+
+- `covers(\DateTimeInterface $d)` : bornes **incluses** ; `endDate === null` ⇒ couvre toute date ≥ `startDate`.
+- `getExpectedDailyHours()` = `round(weeklyHours / workingDaysPerWeek, 2)` — le **forfait journalier**.
+- `isOpenEnded()`, `isUpcoming()`, `isFinished()`, `getPeriodLabel()` : confort d'affichage.
+
+### Validation
+
+- `validateDates()` : `endDate >= startDate`.
+- `validateNoOverlap()` : deux contrats d'un même utilisateur ne peuvent pas se recouvrir. C'est cette contrainte qui garantit qu'une date résout vers **au plus un** contrat. Les trous, eux, sont autorisés : ce sont les intercontrats.
 
 ### Setters défensifs
 
@@ -81,17 +122,19 @@ Le domaine de Tempo tourne autour de trois entités centrales — `User`, `TimeE
 | `createdAt`      | datetime_immutable    |                                                                      |
 | `updatedAt`      | datetime_immutable    | mis à jour manuellement dans les contrôleurs sur chaque mutation.    |
 | `status`         | `Status` enum         | DRAFT / SUBMITTED / APPROVED / TO_BE_REVIEWED.                       |
-| `dayType`        | `DayType` enum        | WORKED (défaut), REMOTE, PTO, UTO, OFF.                              |
+| `dayType`        | `DayType` enum        | WORKED (défaut), REMOTE, SCHOOL, PTO, UTO, OFF.                      |
 
 ### Calcul des heures (`getHoursWorked()`)
 
 ```text
-WORKED          → (end - start) - break/60   (clamp ≥ 0, arrondi 0.01)
-OFF             → 0
-REMOTE/PTO/UTO  → user.getExpectedDailyHours() ?? 0
+WORKED                 → (end - start) - break/60   (clamp ≥ 0, arrondi 0.01)
+OFF                    → 0
+REMOTE/SCHOOL/PTO/UTO  → user.getExpectedDailyHoursAt(entry.date) ?? 0
 ```
 
-Conséquence : les jours forfaitaires héritent automatiquement des changements de profil (`weeklyHours` ou `workingDaysPerWeek` mis à jour) — les TimeEntries historiques voient leur valeur recalculée à la volée. C'est intentionnel.
+Le forfait est résolu **au contrat couvrant la date de l'entrée**, jamais au contrat courant : passer d'un stage à 35 h à une alternance à 39 h ne réécrit pas la valeur des journées déjà saisies. Une journée forfaitaire tombant hors contrat compte 0 h.
+
+Modifier un contrat existant, en revanche, recalcule bien les journées de sa période — c'est le mécanisme voulu pour corriger une erreur de saisie contractuelle.
 
 ### Validation `validateConsistency()`
 
@@ -120,14 +163,19 @@ L'entité est **immuable côté API** (pas de setters publics, tout passe par le
 ### `DayType`
 
 ```php
-WORKED → 'Bureau'         requiresTimes=true,  isProductive=true
-REMOTE → 'Télétravail'    requiresTimes=false, isProductive=true
-PTO    → 'Congé payé'     requiresTimes=false, isProductive=true
-UTO    → 'Congé non-payé' requiresTimes=false, isProductive=true
-OFF    → 'Absent'         requiresTimes=false, isProductive=false
+WORKED → 'Bureau'         requiresTimes=true,  isProductive=true,  isPlannedFullDay=false
+REMOTE → 'Télétravail'    requiresTimes=false, isProductive=true,  isPlannedFullDay=false
+SCHOOL → 'École'          requiresTimes=false, isProductive=true,  isPlannedFullDay=true
+PTO    → 'Congé payé'     requiresTimes=false, isProductive=true,  isPlannedFullDay=true
+UTO    → 'Congé non-payé' requiresTimes=false, isProductive=true,  isPlannedFullDay=true
+OFF    → 'Absent'         requiresTimes=false, isProductive=false, isPlannedFullDay=true
 ```
 
 `isProductive()` détermine si la journée est comptée dans `daysWorked` (semaine) et `daysFilled` (mois). `OFF` est le seul type non-productif.
+
+`isPlannedFullDay()` marque les journées entières posées à l'avance : `HomeController` masque le formulaire de saisie et n'offre que la suppression de la planification.
+
+`SCHOOL` couvre le **temps école d'un alternant**. Ce n'est ni un congé ni une absence : c'est du temps contractuel plein, valorisé au forfait journalier comme le télétravail. Le type n'est proposé à la planification que si l'utilisateur a au moins un contrat en alternance (`User::hasApprenticeship()`, appliqué dans `DayPlanningType` — qui sert aussi de validation serveur).
 
 ### `Status`
 
@@ -159,18 +207,21 @@ INTERNSHIP     → 'Stage'
 APPRENTICESHIP → 'Alternance'
 ```
 
-Aucune logique métier différenciée à ce stade — purement informatif sur le profil.
+Seule l'alternance a une conséquence métier : elle débloque le type de journée `SCHOOL`. Le reste est informatif.
 
 ## Règles métier transverses
 
-### Date de début de contrat
+### Périodes hors contrat
 
-`User::contractStartDate` est une **borne basse** pour toute opération :
+Une journée non couverte par un contrat — avant le premier, pendant un intercontrat, ou après la date de fin du dernier — est **verrouillée** :
 
-- `HomeController::home` redirige avec un flash si la date sélectionnée est antérieure.
-- `MonthController::month` redirige vers le mois du début de contrat si tout le mois est antérieur.
-- `PlanningController::create` *skip* les jours antérieurs au contrat lors d'une planification en bulk.
-- `TimesheetService::countWorkingDaysInMonth` ne compte que les jours ouvrés ≥ `contractStartDate`.
+- `HomeController::home` redirige avec un flash vers `nearestCoveredDate()`.
+- `MonthController::month` redirige si **aucun** jour du mois n'est couvert (un mois partiellement couvert reste consultable, les cellules non couvertes étant grisées).
+- `PlanningController::create` *skip* ces jours en planification de plage (compteur « hors contrat » dans le flash).
+- `TimesheetService::buildWeekView` renvoie `isOutsideContract: true` sur la cellule ; aucune suggestion de télétravail n'y est générée.
+- `TimesheetService::computeMonthlyExpectation` ne compte ni jour ni heure attendue sur ces journées.
+
+**Exception volontaire** : un utilisateur sans **aucun** contrat n'est bloqué nulle part. Sinon l'app serait inutilisable juste après l'inscription.
 
 ### Week-ends chômés
 
@@ -178,11 +229,13 @@ Les jours dont `isoWeekday > 5` (samedi/dimanche) sont systématiquement exclus 
 
 - de la vue semaine d'accueil (`HomeController` filtre à `isoWeekday <= 5`).
 - de la planification en plage (`PlanningController` les skip).
-- du décompte de jours ouvrés (`TimesheetService` borne `workingCount` à `min(7, …)`, et `User::setWorkingDaysPerWeek` est plafonné à 5 par l'UI).
+- du décompte de jours ouvrés (`TimesheetService` borne `workingCount` à `min(7, …)`, et `Contract::setWorkingDaysPerWeek` clampe à 7, l'UI à 5).
 
 ### Forfait journalier
 
-Pour `REMOTE`, `PTO`, `UTO`, le nombre d'heures comptabilisées est `User::getExpectedDailyHours()` = `weeklyHours / workingDaysPerWeek`. Pour `OFF`, c'est 0. Pour `WORKED`, c'est le calcul réel `end - start - break`.
+Pour `REMOTE`, `SCHOOL`, `PTO`, `UTO`, le nombre d'heures comptabilisées est `Contract::getExpectedDailyHours()` = `weeklyHours / workingDaysPerWeek` **du contrat couvrant la date**. Pour `OFF`, c'est 0. Pour `WORKED`, c'est le calcul réel `end - start - break`.
+
+Corollaire pour les statistiques : `TimesheetService::computeMonthlyExpectation` cumule l'attendu **jour par jour** plutôt que `jours × forfait`, sans quoi un mois à cheval sur deux contrats serait faux. `computeWeeklyStats` prend le `weekStart` en paramètre pour résoudre l'objectif hebdomadaire du bon contrat.
 
 ### Suggestions de télétravail
 

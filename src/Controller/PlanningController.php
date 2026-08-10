@@ -27,7 +27,7 @@ class PlanningController extends AbstractController
         /** @var User $user */
         $user = $this->getUser();
 
-        $form = $this->createForm(DayPlanningType::class);
+        $form = $this->createForm(DayPlanningType::class, null, ['user' => $user]);
         $form->handleRequest($request);
 
         $redirect = $this->redirect($request->headers->get('referer') ?? $this->generateUrl('app_home'));
@@ -51,7 +51,7 @@ class PlanningController extends AbstractController
             return $redirect;
         }
 
-        $contractStart = $user->getContractStartDate();
+        $hasAnyContract = !$user->getContracts()->isEmpty();
         $existingByKey = [];
         foreach ($repo->findByUserBetween($user, $start, $end) as $e) {
             $existingByKey[$e->getDate()->format('Y-m-d')] = $e;
@@ -62,7 +62,7 @@ class PlanningController extends AbstractController
         $skippedWorked = 0;
         $skippedLocked = 0;
         $skippedWeekend = 0;
-        $skippedBeforeContract = 0;
+        $skippedOutsideContract = 0;
 
         $cursor = (clone $start)->setTime(0, 0);
         $stopAt = (clone $end)->setTime(0, 0);
@@ -73,8 +73,8 @@ class PlanningController extends AbstractController
 
             if ($iso > 5) {
                 ++$skippedWeekend;
-            } elseif ($contractStart !== null && $cursor < $contractStart) {
-                ++$skippedBeforeContract;
+            } elseif ($hasAnyContract && !$user->hasContractOn($cursor)) {
+                ++$skippedOutsideContract;
             } elseif (isset($existingByKey[$key])) {
                 $existing = $existingByKey[$key];
                 // Règle d'écrasement :
@@ -130,8 +130,8 @@ class PlanningController extends AbstractController
         if ($skippedWeekend > 0) {
             $details[] = $skippedWeekend . ' week-end' . ($skippedWeekend > 1 ? 's' : '');
         }
-        if ($skippedBeforeContract > 0) {
-            $details[] = $skippedBeforeContract . ' avant contrat';
+        if ($skippedOutsideContract > 0) {
+            $details[] = $skippedOutsideContract . ' hors contrat';
         }
         if ($details !== []) {
             $parts[] = '(' . implode(', ', $details) . ')';

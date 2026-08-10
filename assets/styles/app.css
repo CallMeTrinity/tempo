@@ -28,6 +28,8 @@
     --color-rule-soft: #ece7da;
     --color-warn: #b54a3a;
     --color-sky: #5d7a99;
+    /* Temps école (alternance) */
+    --color-school: #7a6a9b;
 
     --font-ibm: 'IBM Plex Sans', sans-serif;
     --font-instrument: 'Instrument Serif', serif;

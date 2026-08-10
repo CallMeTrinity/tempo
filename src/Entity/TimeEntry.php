@@ -194,8 +194,11 @@ class TimeEntry
     /**
      * Durée comptabilisée en heures décimales (ex: 7.5 = 7h30).
      * - WORKED  : (end - start) - break/60
-     * - REMOTE/PTO/UTO : heures journalières attendues du contrat (forfait)
+     * - REMOTE/SCHOOL/PTO/UTO : forfait journalier du contrat couvrant CETTE date
      * - OFF    : 0
+     *
+     * Le forfait est résolu à la date de l'entrée, pas sur le contrat courant :
+     * un changement de contrat ne réécrit pas l'historique.
      */
     public function getHoursWorked(): float
     {
@@ -214,8 +217,12 @@ class TimeEntry
             return 0.0;
         }
 
-        // REMOTE / PTO / UTO : forfait journalier basé sur le contrat
-        return $this->user?->getExpectedDailyHours() ?? 0.0;
+        // REMOTE / SCHOOL / PTO / UTO : forfait journalier du contrat de la date
+        if ($this->date === null) {
+            return 0.0;
+        }
+
+        return $this->user?->getExpectedDailyHoursAt($this->date) ?? 0.0;
     }
 
     #[Assert\Callback]

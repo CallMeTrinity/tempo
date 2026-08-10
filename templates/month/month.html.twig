@@ -96,6 +96,7 @@
                     {% set variant = '' %}
                     {% if typeVal == 'worked' %}{% set variant = 'is-worked' %}
                     {% elseif typeVal == 'remote' %}{% set variant = 'is-remote' %}
+                    {% elseif typeVal == 'school' %}{% set variant = 'is-school' %}
                     {% elseif typeVal == 'pto' %}{% set variant = 'is-pto' %}
                     {% elseif typeVal == 'uto' %}{% set variant = 'is-uto' %}
                     {% elseif typeVal == 'off' %}{% set variant = 'is-off' %}
@@ -103,6 +104,7 @@
 
                     {% set badge = '' %}
                     {% if typeVal == 'remote' %}{% set badge = 'TT' %}
+                    {% elseif typeVal == 'school' %}{% set badge = 'École' %}
                     {% elseif typeVal == 'pto' %}{% set badge = 'Congé' %}
                     {% elseif typeVal == 'uto' %}{% set badge = 'Sans solde' %}
                     {% elseif typeVal == 'off' %}{% set badge = 'Off' %}
@@ -112,10 +114,10 @@
                     {% if not cell.isCurrentMonth %}{% set classes = classes|merge(['is-outside']) %}{% endif %}
                     {% if cell.isToday %}{% set classes = classes|merge(['is-today']) %}{% endif %}
                     {% if cell.isFuture %}{% set classes = classes|merge(['is-future']) %}{% endif %}
-                    {% if cell.isBeforeContract %}{% set classes = classes|merge(['is-locked']) %}{% endif %}
+                    {% if cell.isOutsideContract %}{% set classes = classes|merge(['is-locked']) %}{% endif %}
                     {% set classAttr = classes|filter(c => c != '')|join(' ') %}
 
-                    {% if cell.isBeforeContract %}
+                    {% if cell.isOutsideContract %}
                         <span class="{{ classAttr }}" aria-disabled="true">
                             <span class="ts-month-cell-num">{{ d|date("d") }}</span>
                         </span>

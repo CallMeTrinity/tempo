@@ -12,6 +12,10 @@ use App\Repository\TimeEntryRepository;
  *
  * Convention : un utilisateur travaille du lundi au (workingDaysPerWeek)e jour
  * de la semaine inclus. Ex : 5 = lun-ven, 6 = lun-sam, 7 = lun-dim.
+ *
+ * Le contrat étant historisé, tout ce qui dépend de lui (jours ouvrés, forfait
+ * journalier, objectif hebdomadaire) est résolu à la date considérée — une
+ * semaine ou un mois peuvent chevaucher deux contrats, ou un intercontrat.
  */
 class TimesheetService
 {
@@ -31,7 +35,7 @@ class TimesheetService
      *   - isPredefinedRemote: bool
      *   - isFuture          : bool
      *   - isToday           : bool
-     *   - isBeforeContract  : bool
+     *   - isOutsideContract  : bool
      *
      * @return list<array{
      *   date: \DateTimeImmutable,
@@ -42,7 +46,7 @@ class TimesheetService
      *   isPredefinedRemote: bool,
      *   isFuture: bool,
      *   isToday: bool,
-     *   isBeforeContract: bool,
+     *   isOutsideContract: bool,
      * }>
      */
     public function buildWeekView(User $user, \DateTimeInterface $weekStart): array
@@ -50,13 +54,9 @@ class TimesheetService
         $monday = $this->normalizeMonday($weekStart);
         $sunday = $monday->modify('+6 days');
         $today = new \DateTimeImmutable('today');
-        $contractStart = $user->getContractStartDate();
-        $contractStartImm = $contractStart !== null
-            ? \DateTimeImmutable::createFromMutable($contractStart)->setTime(0, 0)
-            : null;
+        $hasAnyContract = !$user->getContracts()->isEmpty();
 
         $remoteDays = array_flip($user->getDefaultRemoteDays());
-        $workingCount = max(0, min(7, $user->getWorkingDaysPerWeek()));
 
         $byKey = [];
         foreach ($this->entries->findByUserBetween(
@@ -74,14 +74,19 @@ class TimesheetService
             $isoWd = (int) $date->format('N');
             $entry = $byKey[$key] ?? null;
 
+            // Jours ouvrés résolus au contrat du jour : la semaine d'une bascule
+            // de contrat peut mélanger deux rythmes.
+            $workingCount = max(0, min(7, $user->getWorkingDaysPerWeekAt($date)));
             $isWorkingDay = $isoWd <= $workingCount;
             $isPredefinedRemote = isset($remoteDays[$isoWd]);
             $isFuture = $date > $today;
             $isToday = $date == $today;
-            $isBeforeContract = $contractStartImm !== null && $date < $contractStartImm;
+            // Sans aucun contrat renseigné, rien n'est verrouillé : l'app reste
+            // utilisable avant que le profil ne soit rempli.
+            $isOutsideContract = $hasAnyContract && !$user->hasContractOn($date);
 
             $virtual = null;
-            if ($entry === null && $isPredefinedRemote && !$isBeforeContract) {
+            if ($entry === null && $isPredefinedRemote && !$isOutsideContract) {
                 $virtual = (new TimeEntry())
                     ->setUser($user)
                     ->setDate(\DateTime::createFromImmutable($date))
@@ -97,7 +102,7 @@ class TimesheetService
                 'isPredefinedRemote' => $isPredefinedRemote,
                 'isFuture' => $isFuture,
                 'isToday' => $isToday,
-                'isBeforeContract' => $isBeforeContract,
+                'isOutsideContract' => $isOutsideContract,
             ];
         }
 
@@ -116,7 +121,7 @@ class TimesheetService
      *   progress: ?int,
      * }
      */
-    public function computeWeeklyStats(User $user, array $entries): array
+    public function computeWeeklyStats(User $user, array $entries, \DateTimeInterface $weekStart): array
     {
         $worked = 0.0;
         $daysWorked = 0;
@@ -127,7 +132,17 @@ class TimesheetService
             }
         }
         $worked = round($worked, 2);
-        $target = $user->getWeeklyHours();
+
+        // Objectif du contrat de la semaine. Sur une semaine à cheval, le contrat
+        // du lundi fait foi ; à défaut (semaine qui démarre hors contrat), celui
+        // du premier jour couvert.
+        $target = $user->getWeeklyHoursAt($weekStart);
+        if ($target === null) {
+            $monday = $this->normalizeMonday($weekStart);
+            for ($i = 1; $i < 7 && $target === null; ++$i) {
+                $target = $user->getWeeklyHoursAt($monday->modify("+$i days"));
+            }
+        }
 
         $overtime = $target !== null ? max(0.0, round($worked - $target, 2)) : 0.0;
         $deficit = $target !== null ? max(0.0, round($target - $worked, 2)) : 0.0;
@@ -172,8 +187,7 @@ class TimesheetService
         }
         $total = round($total, 2);
 
-        $expectedDays = $this->countWorkingDaysInMonth($user, $year, $month);
-        $expectedHours = round($expectedDays * ($user->getExpectedDailyHours() ?? 0.0), 2);
+        ['days' => $expectedDays, 'hours' => $expectedHours] = $this->computeMonthlyExpectation($user, $year, $month);
 
         $overtime = round(max(0.0, $total - $expectedHours), 2);
         $deficit = round(max(0.0, $expectedHours - $total), 2);
@@ -206,33 +220,34 @@ class TimesheetService
     }
 
     /**
-     * Nombre de jours ouvrés contractuels dans le mois, en tenant compte de la
-     * date de début de contrat.
+     * Attendu contractuel du mois, cumulé jour par jour : chaque journée ouvrée
+     * apporte le forfait du contrat qui la couvre. Un mois à cheval sur deux
+     * contrats (ou coupé par un intercontrat) est ainsi compté juste.
+     *
+     * @return array{days: int, hours: float}
      */
-    private function countWorkingDaysInMonth(User $user, int $year, int $month): int
+    public function computeMonthlyExpectation(User $user, int $year, int $month): array
     {
-        $workingCount = max(0, min(7, $user->getWorkingDaysPerWeek()));
-        if ($workingCount === 0) {
-            return 0;
-        }
-
         $first = new \DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
         $last = $first->modify('last day of this month');
-        $contractStart = $user->getContractStartDate();
-        $contractStartImm = $contractStart !== null
-            ? \DateTimeImmutable::createFromMutable($contractStart)->setTime(0, 0)
-            : null;
 
-        $count = 0;
+        $days = 0;
+        $hours = 0.0;
         for ($d = $first; $d <= $last; $d = $d->modify('+1 day')) {
-            if ($contractStartImm !== null && $d < $contractStartImm) {
+            $contract = $user->getContractAt($d);
+            if ($contract === null) {
                 continue;
             }
-            if ((int) $d->format('N') <= $workingCount) {
-                ++$count;
+
+            $workingCount = max(0, min(7, $contract->getWorkingDaysPerWeek()));
+            if ((int) $d->format('N') > $workingCount) {
+                continue;
             }
+
+            ++$days;
+            $hours += $contract->getExpectedDailyHours() ?? 0.0;
         }
 
-        return $count;
+        return ['days' => $days, 'hours' => round($hours, 2)];
     }
 }

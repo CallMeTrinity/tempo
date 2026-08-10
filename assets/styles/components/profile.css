@@ -102,6 +102,26 @@
         @apply text-small-font italic;
     }
 
+    /* ---- Tableau contrats : 5 colonnes (contrat, période, volume, statut, actions) ---- */
+    .ts-table-contracts .ts-table-head,
+    .ts-table-contracts .ts-table-row {
+        grid-template-columns: minmax(160px, 1.5fr) minmax(170px, 1fr) 130px 100px minmax(150px, 1fr);
+    }
+
+    /* Encart récap du contrat en vigueur, sur la page profil */
+    .pf-contract {
+        @apply flex flex-col gap-1 p-4 rounded-md border border-rule bg-paper-2;
+    }
+    .pf-contract-head {
+        @apply flex items-center justify-between gap-3 flex-wrap;
+    }
+    .pf-contract-type {
+        @apply text-[14px] text-dark-font font-medium;
+    }
+    .pf-contract-meta {
+        @apply text-[13px] text-small-font;
+    }
+
     @media (max-width: 880px) {
         .pf-stats { grid-template-columns: repeat(2, 1fr); }
         .pf-cols { grid-template-columns: 1fr; }

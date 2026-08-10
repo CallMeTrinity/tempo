@@ -45,20 +45,21 @@ class MonthController extends AbstractController
         $last = $first->modify('last day of this month');
         $monthLabel = $first->format('Y-m');
 
-        // Garde « avant contrat » au niveau mois.
-        $contractStart = $user->getContractStartDate();
-        if ($contractStart !== null) {
-            $contractStartImm = \DateTimeImmutable::createFromMutable($contractStart)->setTime(0, 0);
-            if ($last < $contractStartImm) {
+        // Garde « hors contrat » au niveau mois : on ne redirige que si aucun jour
+        // du mois n'est couvert (un mois partiellement couvert reste consultable).
+        $hasAnyContract = !$user->getContracts()->isEmpty();
+        if ($hasAnyContract && !$this->monthHasContract($user, $first, $last)) {
+            $fallback = $user->nearestCoveredDate($first);
+
+            if ($fallback !== null) {
                 $this->addFlash('error', sprintf(
-                    'Le mois %s est antérieur à votre date de début de contrat (%s).',
+                    'Le mois %s n’est couvert par aucun de vos contrats.',
                     $monthLabel,
-                    $contractStart->format('d/m/Y'),
                 ));
 
                 return $this->redirectToRoute('app_month', [
-                    'year' => (int) $contractStartImm->format('Y'),
-                    'month' => (int) $contractStartImm->format('n'),
+                    'year' => (int) $fallback->format('Y'),
+                    'month' => (int) $fallback->format('n'),
                 ]);
             }
         }
@@ -76,10 +77,6 @@ class MonthController extends AbstractController
             $entriesByKey[$entry->getDate()->format('Y-m-d')] = $entry;
         }
 
-        $contractStartImm = $contractStart !== null
-            ? \DateTimeImmutable::createFromMutable($contractStart)->setTime(0, 0)
-            : null;
-
         $cells = [];
         for ($i = 0; $i < 42; ++$i) {
             $d = $gridStart->modify("+$i days");
@@ -90,13 +87,17 @@ class MonthController extends AbstractController
                 'isCurrentMonth' => (int) $d->format('n') === $month,
                 'isToday' => $d == $today,
                 'isFuture' => $d > $today,
-                'isBeforeContract' => $contractStartImm !== null && $d < $contractStartImm,
+                'isOutsideContract' => $hasAnyContract && !$user->hasContractOn($d),
                 'isoWeekday' => (int) $d->format('N'),
             ];
         }
 
         // Navigation mois précédent / suivant.
         // Navigation libre vers le futur pour consulter les jours planifiés.
+        $contractStart = $user->getContractStartDate();
+        $contractStartImm = $contractStart !== null
+            ? \DateTimeImmutable::createFromMutable($contractStart)->setTime(0, 0)
+            : null;
         $prev = $first->modify('-1 month');
         $next = $first->modify('+1 month');
         $canGoPrev = $contractStartImm === null || $prev->modify('last day of this month') >= $contractStartImm;
@@ -108,6 +109,7 @@ class MonthController extends AbstractController
             'dayType' => DayType::PTO,
         ], [
             'action' => $this->generateUrl('app_planning_create'),
+            'user' => $user,
         ]);
 
         return $this->render('month/month.html.twig', [
@@ -122,5 +124,19 @@ class MonthController extends AbstractController
             'canGoNext' => $canGoNext,
             'planningForm' => $planningForm,
         ]);
+    }
+
+    /**
+     * Au moins une journée du mois est-elle couverte par un contrat ?
+     */
+    private function monthHasContract(User $user, \DateTimeImmutable $first, \DateTimeImmutable $last): bool
+    {
+        for ($d = $first; $d <= $last; $d = $d->modify('+1 day')) {
+            if ($user->hasContractOn($d)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

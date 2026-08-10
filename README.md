@@ -13,11 +13,13 @@ Un espace administrateur permet par ailleurs de superviser les fiches de l'équi
 ## Fonctionnalités principales
 
 - **Saisie hebdomadaire** : navigation semaine par semaine avec une vue jour par jour.
-- **Types de journée** : Bureau (`WORKED`), Télétravail (`REMOTE`), Congé payé (`PTO`), Congé non payé (`UTO`), Absent (`OFF`).
-- **Calcul automatique** des heures travaillées (`end − start − pause`), avec forfait journalier pour télétravail et congés selon le contrat.
+- **Types de journée** : Bureau (`WORKED`), Télétravail (`REMOTE`), École (`SCHOOL`, alternance), Congé payé (`PTO`), Congé non payé (`UTO`), Absent (`OFF`).
+- **Temps école** : en alternance, les semaines de cours se planifient comme telles — ni congé ni absence, mais du temps plein valorisé au forfait du contrat.
+- **Calcul automatique** des heures travaillées (`end − start − pause`), avec forfait journalier pour télétravail, école et congés selon le contrat.
 - **Vue mensuelle** sous forme de calendrier avec récapitulatif (heures du mois, heures supplémentaires, jours saisis/attendus).
-- **Planification de plages** : poser des PTO/UTO/OFF ou pré-réserver du télétravail sur une plage de dates.
-- **Profil utilisateur** : type de contrat, heures hebdomadaires, date de début de contrat, jours travaillés par semaine, jours de télétravail par défaut, pause par défaut.
+- **Planification de plages** : poser des École/PTO/UTO/OFF ou pré-réserver du télétravail sur une plage de dates.
+- **Historique de contrats** : un utilisateur enchaîne stage, intercontrat et alternance sur le même compte. Chaque contrat porte son type, sa période (avec date de fin prévue), son volume horaire et son poste. Les heures d'une journée sont calculées avec le contrat en vigueur **à cette date** : un changement de contrat ne réécrit pas l'historique. Les périodes non couvertes sont verrouillées à la saisie.
+- **Profil utilisateur** : identité, jours de télétravail par défaut, pause par défaut ; les données contractuelles vivent dans l'historique des contrats.
 - **Pré-suggestion** des jours de télétravail récurrents pour accélérer la saisie.
 - **Gestion de projets** : projets d'équipe (admin) et personnels (profil), avec affectation d'heures par projet lors de la saisie journalière.
 - **Export des données** : téléchargement du pointage sur une période libre (mois courant par défaut, ou depuis le début du contrat) au format **Excel `.xlsx`** (détail regroupé par année/semaine avec totaux hebdomadaires, lignes colorées par type de jour, onglet récap par projet) ou **CSV** (dump à plat, BOM UTF-8 + séparateur `;` pour Excel FR).
@@ -47,11 +49,11 @@ tempo/
 ├── public/             # document root (index.php)
 ├── src/
 │   ├── Controller/     # Home, Month, Planning, Profile, Admin, Export, Security, Registration
-│   ├── Entity/         # User, TimeEntry, TimeEntryProject, Project, BlacklistedEmail
+│   ├── Entity/         # User, Contract, TimeEntry, TimeEntryProject, Project, BlacklistedEmail
 │   ├── Enum/           # DayType, ContractType, Status, ProjectScope, Roles
 │   ├── EventListener/  # AdminRedirectListener
 │   ├── Export/         # TimeEntryExporter + writers CSV/xlsx (export du pointage)
-│   ├── Form/           # TimeEntryType, UserProfileType, DayPlanningType, RegistrationFormType
+│   ├── Form/           # TimeEntryType, UserProfileType, ContractFormType, DayPlanningType, RegistrationFormType
 │   ├── Repository/     # repositories Doctrine
 │   ├── Security/       # EmailVerifier
 │   └── Service/        # TimesheetService (logique métier semaine/mois)

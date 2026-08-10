@@ -30,7 +30,7 @@
                 </span>
                 <div class="pf-onboard-text">
                     <strong>Complétez votre profil</strong>
-                    Renseignez votre type de contrat et vos heures hebdomadaires pour activer la progression hebdomadaire sur l'accueil.
+                    Renseignez votre nom et ajoutez votre contrat pour activer la progression hebdomadaire sur l'accueil.
                 </div>
             </div>
         {% endif %}
@@ -87,8 +87,8 @@
                 <div class="ts-card">
                     <div>
                         <div class="ts-card-eyebrow">Mes informations</div>
-                        <h2 class="ts-card-title">Identité & contrat</h2>
-                        <p class="ts-card-sub">Ces données alimentent le suivi de progression sur l'accueil.</p>
+                        <h2 class="ts-card-title">Identité</h2>
+                        <p class="ts-card-sub">Votre nom apparaît sur vos exports et dans l'espace admin.</p>
                     </div>
 
                     <div class="flex flex-col gap-4">
@@ -96,12 +96,36 @@
                             {{ form_row(userProfileForm.firstName) }}
                             {{ form_row(userProfileForm.lastName) }}
                         </div>
-                        {{ form_row(userProfileForm.jobTitle) }}
-                        <div class="field-row">
-                            {{ form_row(userProfileForm.contractType) }}
-                            {{ form_row(userProfileForm.weeklyHours) }}
+
+                        {# Le contrat vit dans son propre historique : ici, un simple
+                           récap de celui en vigueur. data-turbo-frame="_top" pour
+                           sortir du frame du formulaire de profil. #}
+                        <div class="field">
+                            <span class="lbl">Contrat en vigueur</span>
+                            {% set c = user.currentContract %}
+                            <div class="pf-contract">
+                                {% if c %}
+                                    <div class="pf-contract-head">
+                                        <span class="pf-contract-type">{{ c.type ? c.type.label : '—' }}{% if c.jobTitle %} · {{ c.jobTitle }}{% endif %}</span>
+                                        {% if c.upcoming %}
+                                            <span class="ts-row-badge ts-badge-submitted">À venir</span>
+                                        {% elseif c.finished %}
+                                            <span class="ts-row-badge ts-badge-draft">Terminé</span>
+                                        {% else %}
+                                            <span class="ts-row-badge ts-badge-approved">En cours</span>
+                                        {% endif %}
+                                    </div>
+                                    <span class="pf-contract-meta num">
+                                        {{ c.periodLabel }}{% if c.weeklyHours %} · {{ c.weeklyHours|number_format(1, ',', ' ') }}h / semaine sur {{ c.workingDaysPerWeek }} jours{% endif %}
+                                    </span>
+                                {% else %}
+                                    <span class="pf-contract-meta">Aucun contrat enregistré.</span>
+                                {% endif %}
+                                <a class="link-q" data-turbo-frame="_top" href="{{ path('app_profile_contracts') }}">
+                                    Gérer mes contrats →
+                                </a>
+                            </div>
                         </div>
-                        {{ form_row(userProfileForm.contractStartDate) }}
                     </div>
                 </div>
 
@@ -113,10 +137,7 @@
                     </div>
 
                     <div class="flex flex-col gap-4">
-                        <div class="field-row">
-                            {{ form_row(userProfileForm.workingDaysPerWeek) }}
-                            {{ form_row(userProfileForm.defaultBreakMinutes) }}
-                        </div>
+                        {{ form_row(userProfileForm.defaultBreakMinutes) }}
                         {{ form_row(userProfileForm.defaultRemoteDays) }}
                     </div>
                 </div>
